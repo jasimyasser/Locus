@@ -30,6 +30,7 @@ struct LocusApp: App {
                 handleIncoming(url)
             }
             .onAppear {
+                AppExpiry.scheduleReminders()
                 if !setupComplete, pairing.hasPairingFile, !SetupGate.isInProgress {
                     SetupGate.markComplete()
                     setupComplete = true

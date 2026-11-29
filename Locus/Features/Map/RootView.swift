@@ -165,6 +165,15 @@ struct BottomControlsView: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            if AppExpiry.isExpiringSoon(), let text = AppExpiry.summary() {
+                Label(text, systemImage: "clock.badge.exclamationmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(LocusTheme.statusWarn))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if session.joystickActive {
                 JoystickPad { vector in
                     session.updateJoystick(vector: vector)
@@ -194,6 +203,10 @@ struct BottomControlsView: View {
             }
 
             SpeedSliderRow(mode: session.travelMode)
+
+            if session.routeActive {
+                RouteControlsRow()
+            }
 
             HStack(spacing: 10) {
                 trayIcon("gearshape.fill") { showSettings = true }
@@ -323,6 +336,42 @@ struct SpeedSliderRow: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Reset \(mode.title) speed")
+        }
+    }
+}
+
+
+/// Pause / resume / end controls while a route is playing.
+struct RouteControlsRow: View {
+    @EnvironmentObject private var session: SpoofSession
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                if session.routePaused { session.resumeRoute() } else { session.pauseRoute() }
+            } label: {
+                Label(session.routePaused ? "Resume route" : "Pause route",
+                      systemImage: session.routePaused ? "play.fill" : "pause.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(LocusTheme.accentSecondary))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                session.endRoute()
+            } label: {
+                Label("End route", systemImage: "stop.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
     }
 }

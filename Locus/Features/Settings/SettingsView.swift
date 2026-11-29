@@ -97,6 +97,25 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Natural GPS drift", isOn: $session.naturalDrift)
+                } header: {
+                    Text("Realism")
+                } footer: {
+                    Text("While you're standing still (or a route is paused), your location wobbles a few meters like a real phone instead of sitting perfectly frozen.")
+                }
+
+                Section {
+                    LabeledContent("Status", value: AppExpiry.summary() ?? "Unknown")
+                    if let date = AppExpiry.formattedDate() {
+                        LabeledContent("Stops opening", value: date)
+                    }
+                } header: {
+                    Text("App expiry")
+                } footer: {
+                    Text("Free Apple ID installs last 7 days. You'll get a notification the day before and 2 hours before. To renew, re-install with Sideloadly, then trust the app again in Settings › General › VPN & Device Management.")
+                }
+
+                Section {
                     Button(role: .destructive) {
                         session.resetToRealLocation(pairing: pairing)
                     } label: {

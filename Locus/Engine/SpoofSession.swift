@@ -94,6 +94,14 @@ final class SpoofSession: ObservableObject {
     @Published var lastError: String?
     @Published var isBusy = false
     @Published var joystickActive = false
+    @Published private(set) var routeActive = false
+    @Published var routePaused = false
+    /// Small random GPS wobble while standing still.
+    @Published var naturalDrift: Bool = UserDefaults.standard.object(forKey: "locus.naturalDrift") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(naturalDrift, forKey: "locus.naturalDrift") }
+    }
+    private var driftEast: Double = 0
+    private var driftNorth: Double = 0
 
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
@@ -153,6 +161,8 @@ final class SpoofSession: ObservableObject {
     func stop(pairing: PairingStore) {
         routeTask?.cancel()
         routeTask = nil
+        routeActive = false
+        routePaused = false
         stopJoystick()
         stopResend()
         stopHealth()
@@ -243,6 +253,8 @@ final class SpoofSession: ObservableObject {
         routeTask?.cancel()
         stopJoystick()
         let mode = travelMode
+        routeActive = true
+        routePaused = false
         routeTask = Task { [weak self] in
             guard let self else { return }
             var previous = coordinates[0]
@@ -268,13 +280,34 @@ final class SpoofSession: ObservableObject {
                     )
                     let delay = stepMeters / speed
                     try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    // Hold position while paused (drift keeps it looking natural).
+                    while !Task.isCancelled, await MainActor.run(body: { self.routePaused }) {
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                    }
+                    if Task.isCancelled { break }
                     await MainActor.run {
                         self.apply(coord, pairing: pairing, markRecent: false)
                     }
                 }
                 previous = next
             }
+            if !Task.isCancelled {
+                await MainActor.run {
+                    self.routeActive = false
+                    self.routePaused = false
+                }
+            }
         }
+    }
+
+    func pauseRoute() { if routeActive { routePaused = true } }
+    func resumeRoute() { routePaused = false }
+
+    func endRoute() {
+        routeTask?.cancel()
+        routeTask = nil
+        routeActive = false
+        routePaused = false
     }
 
     func addFavorite(name: String, coordinate: CLLocationCoordinate2D) {
@@ -363,6 +396,8 @@ final class SpoofSession: ObservableObject {
         case .success:
             simulated = coordinate
             pin = coordinate
+            driftEast = 0
+            driftNorth = 0
             status = .active
             lastError = nil
             beginBackground()
@@ -398,12 +433,20 @@ final class SpoofSession: ObservableObject {
 
     private func startResend(pairing: PairingStore) {
         resendTimer?.invalidate()
-        resendTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
+        resendTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let sim = self.simulated else { return }
+                var target = sim
+                let moving = self.joystickActive || (self.routeActive && !self.routePaused)
+                if self.naturalDrift && !moving {
+                    // Bounded random walk (~±4 m) pulled gently back to the pin.
+                    self.driftEast = (self.driftEast * 0.85 + Double.random(in: -1.2...1.2)).clamped(to: -4...4)
+                    self.driftNorth = (self.driftNorth * 0.85 + Double.random(in: -1.2...1.2)).clamped(to: -4...4)
+                    target = self.offset(coordinate: sim, eastMeters: self.driftEast, northMeters: self.driftNorth)
+                }
                 _ = LocationEngine.set(
-                    latitude: sim.latitude,
-                    longitude: sim.longitude,
+                    latitude: target.latitude,
+                    longitude: target.longitude,
                     pairingPath: pairing.pairingPath,
                     deviceIP: TunnelConfig.targetIP
                 )
@@ -487,5 +530,12 @@ final class SpoofSession: ObservableObject {
         let dLat = northMeters / earth * (180 / .pi)
         let dLon = eastMeters / (earth * cos(coordinate.latitude * .pi / 180)) * (180 / .pi)
         return CLLocationCoordinate2D(latitude: coordinate.latitude + dLat, longitude: coordinate.longitude + dLon)
+    }
+}
+
+
+private extension Double {
+    func clamped(to range: ClosedRange<Double>) -> Double {
+        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }
