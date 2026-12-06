@@ -19,9 +19,11 @@ enum LocalDevVPN {
         let target = TunnelConfig.targetIP
         if addresses.contains(target) { return true }
 
+        // LocalDevVPN gives the phone's side of the tunnel a sibling address
+        // (e.g. device 10.7.0.1, tunnel 10.7.1.1), so match the first two octets.
         let parts = target.split(separator: ".")
         guard parts.count == 4 else { return false }
-        let prefix = parts.dropLast().joined(separator: ".") + "."
+        let prefix = parts.prefix(2).joined(separator: ".") + "."
         return addresses.contains { $0.hasPrefix(prefix) }
     }
 
