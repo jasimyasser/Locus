@@ -105,12 +105,17 @@ struct MapHomeView: View {
                 }
                 .mapStyle(mapStyle)
                 .mapControlVisibility(.hidden)
-                .onTapGesture { point in
-                    searchFocused = false
-                    guard !suppressNextMapTap, !isDraggingPin else { return }
-                    pinSelected = false
-                    placePin(at: point, proxy: proxy)
-                }
+                // Simultaneous spatial tap: on iOS 26, MapKit's own gesture
+                // recognizers swallow a plain .onTapGesture, so pins never drop.
+                .simultaneousGesture(
+                    SpatialTapGesture(count: 1, coordinateSpace: .local)
+                        .onEnded { value in
+                            searchFocused = false
+                            guard !suppressNextMapTap, !isDraggingPin else { return }
+                            pinSelected = false
+                            placePin(at: value.location, proxy: proxy)
+                        }
+                )
             }
             .background(Color.black.ignoresSafeArea())
 
